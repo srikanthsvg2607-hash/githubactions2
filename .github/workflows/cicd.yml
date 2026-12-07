@@ -60,6 +60,15 @@ jobs:
       - name: Upload Trivy Report
         uses: actions/upload-artifact@v4
         if: always()
+
+      - name : Gitleaks Installation
+        run : sudo apt install gitleaks -y 
+
+        -name: Gitleaks Code Scan
+         run : gitleaks detect source
+         
+
+        
         with:
           name: trivy-security-report
           path: fs-report.txt
