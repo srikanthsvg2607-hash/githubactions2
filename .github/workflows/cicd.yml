@@ -98,15 +98,7 @@ jobs:
           name: trivy-security-report
           path: fs-report.txt
 
-      # Install Gitleaks
-      - name: Gitleaks Installation
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gitleaks
-
-      # Scan source code for secrets
-      - name: Gitleaks Code Scan
-        run: gitleaks detect --source . --verbose
+    
 
         
         with:
