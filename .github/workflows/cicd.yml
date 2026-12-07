@@ -60,6 +60,53 @@ jobs:
       - name: Upload Trivy Report
         uses: actions/upload-artifact@v4
         if: always()
+      
+  security-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Resolve Maven Dependencies
+        run: mvn -B -ntp dependency:resolve
+
+      - name: Trivy Installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget apt-transport-https gnupg lsb-release
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | \
+            gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | \
+            sudo tee /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update
+          sudo apt-get install -y trivy
+
+      - name: Trivy Fs Scan
+        run: trivy fs --format table -o fs-report.txt .
+
+      - name: Upload Trivy Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-security-report
+          path: fs-report.txt
+
+      # Install Gitleaks
+      - name: Gitleaks Installation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gitleaks
+
+      # Scan source code for secrets
+      - name: Gitleaks Code Scan
+        run: gitleaks detect --source . --verbose
 
         
         with:
