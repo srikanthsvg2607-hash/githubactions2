@@ -3,14 +3,22 @@ name: CICD Pipeline
 
 on:
   push:
-    branches: ["main"]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
+
+  # JOB 1: Compile the Java Application
   compile:
+    name: Compile Java Application
     runs-on: self-hosted
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -22,13 +30,17 @@ jobs:
       - name: Build with Maven
         run: mvn -B -ntp clean compile
 
+
+  # JOB 2: Security Scan Using Trivy
   security-check:
+    name: Security Scan
     runs-on: self-hosted
+    needs: compile
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
 
-      # Configure Java and Maven cache
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -36,30 +48,41 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      # Download Maven dependencies before Trivy scan
       - name: Resolve Maven Dependencies
         run: mvn -B -ntp dependency:resolve
 
       # Install Trivy
-      - name: Trivy Installation
+      - name: Install Trivy
         run: |
           sudo apt-get update
           sudo apt-get install -y wget apt-transport-https gnupg lsb-release
+
           wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | \
-            gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+            gpg --dearmor | \
+            sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+
           echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | \
             sudo tee /etc/apt/sources.list.d/trivy.list
+
           sudo apt-get update
           sudo apt-get install -y trivy
 
-      # Run Trivy filesystem scan
-      - name: Trivy Fs Scan
-        run: trivy fs --format table -o fs-report.txt .
-      
-      # Upload scan report
-      - name: Upload Trivy Report
-        uses: actions/upload-artifact@v4
+      # Run Trivy Filesystem Scan
+      - name: Trivy Filesystem Scan
+        run: |
+          trivy fs \
+            --scanners vuln,secret \
+            --severity HIGH,CRITICAL \
+            --format table \
+            --output fs-report.txt \
+            .
+
+      # Upload Security Report
+      - name: Upload Trivy Security Report
         if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: trivy-security-report
           path: fs-report.txt
+          if-no-files-found: warn
+          retention-days: 7
