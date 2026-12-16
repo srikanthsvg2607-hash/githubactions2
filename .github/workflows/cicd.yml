@@ -128,3 +128,40 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+
+
+      build_docker_image_and_push:
+      runs-on: self-hosted
+      needs: build_project_and_sonar_scan
+      steps:
+       -uses: actions/checkout@v4
+       -name: Download JAR artifact
+        uses: action/download-artifact@v4
+         with : 
+          name: app-jar
+          path: app # this will download JAR to ./app folder
+
+      jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      
+       - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      
+       - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          push: true
+          tags: srikdock123/app:latest
+
+       
