@@ -6,8 +6,12 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
 
+  # Stage 1: Compile
   compile:
     runs-on: self-hosted
 
@@ -32,6 +36,7 @@ jobs:
         run: mvn -B -ntp clean compile
 
 
+  # Stage 2: Security Scan using Trivy
   security-check:
     runs-on: self-hosted
 
@@ -58,10 +63,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y wget apt-transport-https gnupg lsb-release
+
           wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | \
             gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+
           echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | \
             sudo tee /etc/apt/sources.list.d/trivy.list
+
           sudo apt-get update
           sudo apt-get install -y trivy
 
@@ -74,11 +82,15 @@ jobs:
         with:
           name: trivy-fs-report
           path: fs-report.txt
+          if-no-files-found: warn
 
 
+  # Stage 3: Unit Testing
   test:
     runs-on: self-hosted
-    needs: security-check
+    needs:
+      - compile
+      - security-check
 
     steps:
       - name: Checkout Code
@@ -95,6 +107,7 @@ jobs:
         run: mvn -B -ntp test
 
 
+  # Stage 4: Maven Build and SonarQube Scan
   build_project_and_sonar_scan:
     runs-on: self-hosted
     needs: test
@@ -129,39 +142,51 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
 
-
-      build_docker_image_and_push:
-      runs-on: self-hosted
-      needs: build_project_and_sonar_scan
-      steps:
-       -uses: actions/checkout@v4
-       -name: Download JAR artifact
-        uses: action/download-artifact@v4
-         with : 
+      # Upload Maven JAR for Docker job
+      - name: Upload JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
           name: app-jar
-          path: app # this will download JAR to ./app folder
+          path: target/*.jar
+          if-no-files-found: error
 
-      jobs:
-  docker:
+
+  # Stage 5: Docker Build and Push
+  build_docker_image_and_push:
     runs-on: ubuntu-latest
+    needs: build_project_and_sonar_scan
+
     steps:
-      
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # Download Maven JAR artifact
+      - name: Download JAR Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: app-jar
+          path: target/
+
+      # Login to Docker Hub
       - name: Login to Docker Hub
         uses: docker/login-action@v4
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      
-       - name: Set up QEMU
+
+      # Set up QEMU
+      - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
-      
-       - name: Set up Docker Buildx
+
+      # Set up Docker Buildx
+      - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
-      
-      - name: Build and push
+
+      # Build and Push Docker Image
+      - name: Build and Push Docker Image
         uses: docker/build-push-action@v7
         with:
+          context: .
+          file: ./Dockerfile
           push: true
           tags: srikdock123/app:latest
-
-       
